@@ -509,6 +509,11 @@
                         <span>Cuentas Corrientes</span>
                     </button>
 
+                    <button onclick="switchTab('payments')" id="nav-payments" class="nav-btn shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all border flex items-center justify-center shadow-md bg-slate-800/90 text-slate-200 hover:bg-slate-700 hover:text-white border-slate-700/80 whitespace-nowrap cursor-pointer">
+                        <i class="fas fa-receipt text-sm mr-1.5 text-emerald-400"></i>
+                        <span>Cobros</span>
+                    </button>
+
                     <button onclick="onNewOrderNavClicked()" id="nav-new-service" class="nav-btn shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all border flex items-center justify-center shadow-md bg-slate-800/90 text-slate-200 hover:bg-slate-700 hover:text-white border-slate-700/80 whitespace-nowrap cursor-pointer">
                         <i class="fas fa-plus-circle text-sm mr-1.5 text-emerald-400"></i>
                         <span>Nueva Orden</span>
@@ -824,6 +829,44 @@
                     <i class="fas fa-file-invoice-dollar text-3xl text-amber-400"></i>
                 </div>
                 <div id="current-accounts-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+            </section>
+
+            <!-- TAB 3B: PAYMENTS / COBROS -->
+            <section id="tab-payments" class="tab-content space-y-6 hidden">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">Registro de Cobros</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Historial permanente de cobros realizados, números de recibo y acceso a comprobantes PDF.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="bg-white dark:bg-slate-950 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-900 shadow-sm flex items-center space-x-3">
+                            <div class="p-2 bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-xl">
+                                <i class="fas fa-hand-holding-dollar text-base"></i>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-black uppercase text-slate-400 block">Total Cobrado</span>
+                                <span id="payments-total-amount" class="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">$ 0</span>
+                            </div>
+                        </div>
+                        <div class="bg-white dark:bg-slate-950 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-900 shadow-sm flex items-center space-x-3">
+                            <div class="p-2 bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-400 rounded-xl">
+                                <i class="fas fa-receipt text-base"></i>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-black uppercase text-slate-400 block">Recibos</span>
+                                <span id="payments-total-count" class="text-base sm:text-lg font-black text-slate-800 dark:text-white">0</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Buscador de Cobros -->
+                <div class="relative">
+                    <i class="fas fa-search absolute left-4 top-3.5 text-slate-400 text-sm"></i>
+                    <input type="text" id="payments-search-input" oninput="renderPaymentsTab()" placeholder="Buscar por Nº de Recibo (REC-...), Orden (ST-...), Cliente, DNI o Herramienta..." class="w-full pl-11 pr-4 py-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-900 rounded-2xl text-sm font-semibold focus:outline-none focus:border-sky-500 shadow-sm">
+                </div>
+
+                <div id="payments-container" class="w-full"></div>
             </section>
 
             <!-- TAB 4: NEW / EDIT SERVICE -->
@@ -1614,7 +1657,7 @@
         /* Database Engine Wrapper using IndexedDB (Primary) + LocalStorage (Fallback / Metadata) */
         const ADL_DB = {
             dbName: 'ADL_ServicioTecnico_DB',
-            dbVersion: 2,
+            dbVersion: 4,
             db: null,
             useLocalStorageFallback: false,
 
@@ -1636,6 +1679,12 @@
                                 }
                                 if (!db.objectStoreNames.contains('notes')) {
                                     db.createObjectStore('notes', { keyPath: 'id' });
+                                }
+                                if (!db.objectStoreNames.contains('payments')) {
+                                    db.createObjectStore('payments', { keyPath: 'id' });
+                                }
+                                if (!db.objectStoreNames.contains('clients')) {
+                                    db.createObjectStore('clients', { keyPath: 'id' });
                                 }
                             } catch(err) {
                                 console.error("Error en onupgradeneeded:", err);
@@ -1808,6 +1857,138 @@
             saveNotesToLocalStorage(notesArray) {
                 try {
                     localStorage.setItem('adl_tech_notes', JSON.stringify(notesArray));
+                    return true;
+                } catch(e) { return false; }
+            },
+
+            async getAllPayments() {
+                try {
+                    if (this.useLocalStorageFallback) return this.getPaymentsFromLocalStorage();
+                    await this.open();
+                    if (!this.db || this.useLocalStorageFallback) return this.getPaymentsFromLocalStorage();
+
+                    return new Promise((resolve) => {
+                        try {
+                            const tx = this.db.transaction('payments', 'readonly');
+                            const store = tx.objectStore('payments');
+                            const req = store.getAll();
+                            req.onsuccess = () => resolve(req.result || []);
+                            req.onerror = () => resolve(this.getPaymentsFromLocalStorage());
+                        } catch(e) {
+                            resolve(this.getPaymentsFromLocalStorage());
+                        }
+                    });
+                } catch (e) {
+                    return this.getPaymentsFromLocalStorage();
+                }
+            },
+
+            async savePaymentsList(paymentsArray) {
+                this.savePaymentsToLocalStorage(paymentsArray);
+                try {
+                    if (this.useLocalStorageFallback) return true;
+                    await this.open();
+                    if (!this.db || this.useLocalStorageFallback) return true;
+
+                    return new Promise((resolve) => {
+                        try {
+                            const tx = this.db.transaction('payments', 'readwrite');
+                            const store = tx.objectStore('payments');
+                            store.clear();
+                            (paymentsArray || []).forEach(item => {
+                                if (item && item.id) store.put(item);
+                            });
+                            tx.oncomplete = () => resolve(true);
+                            tx.onerror = (err) => {
+                                console.error("IndexedDB savePaymentsList error:", err);
+                                resolve(true);
+                            };
+                        } catch(e) {
+                            console.error("IndexedDB savePaymentsList exception:", e);
+                            resolve(true);
+                        }
+                    });
+                } catch (e) {
+                    return true;
+                }
+            },
+
+            getPaymentsFromLocalStorage() {
+                try {
+                    const raw = localStorage.getItem('adl_local_payments');
+                    return raw ? JSON.parse(raw) : [];
+                } catch(e) { return []; }
+            },
+
+            savePaymentsToLocalStorage(paymentsArray) {
+                try {
+                    localStorage.setItem('adl_local_payments', JSON.stringify(paymentsArray));
+                    return true;
+                } catch(e) { return false; }
+            },
+
+            async getAllClients() {
+                try {
+                    if (this.useLocalStorageFallback) return this.getClientsFromLocalStorage();
+                    await this.open();
+                    if (!this.db || this.useLocalStorageFallback) return this.getClientsFromLocalStorage();
+
+                    return new Promise((resolve) => {
+                        try {
+                            const tx = this.db.transaction('clients', 'readonly');
+                            const store = tx.objectStore('clients');
+                            const req = store.getAll();
+                            req.onsuccess = () => resolve(req.result || []);
+                            req.onerror = () => resolve(this.getClientsFromLocalStorage());
+                        } catch(e) {
+                            resolve(this.getClientsFromLocalStorage());
+                        }
+                    });
+                } catch (e) {
+                    return this.getClientsFromLocalStorage();
+                }
+            },
+
+            async saveClientsList(clientsArray) {
+                this.saveClientsToLocalStorage(clientsArray);
+                try {
+                    if (this.useLocalStorageFallback) return true;
+                    await this.open();
+                    if (!this.db || this.useLocalStorageFallback) return true;
+
+                    return new Promise((resolve) => {
+                        try {
+                            const tx = this.db.transaction('clients', 'readwrite');
+                            const store = tx.objectStore('clients');
+                            store.clear();
+                            (clientsArray || []).forEach(item => {
+                                if (item && item.id) store.put(item);
+                            });
+                            tx.oncomplete = () => resolve(true);
+                            tx.onerror = (err) => {
+                                console.error("IndexedDB saveClientsList error:", err);
+                                resolve(true);
+                            };
+                        } catch(e) {
+                            console.error("IndexedDB saveClientsList exception:", e);
+                            resolve(true);
+                        }
+                    });
+                } catch (e) {
+                    return true;
+                }
+            },
+
+            getClientsFromLocalStorage() {
+                try {
+                    const raw = localStorage.getItem('adl_local_clients');
+                    return raw ? JSON.parse(raw) : [];
+                } catch(e) { return []; }
+            },
+
+            saveClientsToLocalStorage(clientsArray) {
+                try {
+                    localStorage.setItem('adl_local_clients', JSON.stringify(clientsArray));
                     return true;
                 } catch(e) { return false; }
             }
@@ -2082,7 +2263,9 @@
         /* Application Data State */
         let allServices = [];
         let allClients = [];
+        let persistedClients = [];
         let allTechNotes = [];
+        let allPayments = [];
         let orderToDeleteId = null;
         let recentlyDeletedOrderIds = [];
         let recentlyDeletedNoteIds = [];
@@ -2728,9 +2911,58 @@
                         allTechNotes = Object.values(noteMap);
                     }
 
+                    // Fusionar cobros persistentes
+                    if (Array.isArray(data.payments)) {
+                        const payMap = {};
+                        data.payments.forEach(p => {
+                            if (p && (p.id || p.receiptNum)) {
+                                const key = p.id || p.receiptNum;
+                                payMap[key] = p;
+                            }
+                        });
+                        allPayments.forEach(localPay => {
+                            if (localPay && (localPay.id || localPay.receiptNum)) {
+                                const key = localPay.id || localPay.receiptNum;
+                                if (!payMap[key]) {
+                                    payMap[key] = localPay;
+                                }
+                            }
+                        });
+                        allPayments = Object.values(payMap);
+                    }
+
+                    // Fusionar clientes persistentes (conservar aunque tengan 0 órdenes)
+                    if (Array.isArray(data.clients)) {
+                        const cliMap = {};
+                        data.clients.forEach(c => {
+                            if (c && (c.id || c.code || c.dni)) {
+                                const key = String(c.id || c.code || c.dni);
+                                cliMap[key] = c;
+                            }
+                        });
+                        persistedClients.forEach(localCli => {
+                            if (localCli && (localCli.id || localCli.code || localCli.dni)) {
+                                const key = String(localCli.id || localCli.code || localCli.dni);
+                                if (!cliMap[key]) {
+                                    cliMap[key] = localCli;
+                                } else {
+                                    const localTime = new Date(localCli.updatedAt || localCli.createdAt || 0).getTime();
+                                    const cloudTime = new Date(cliMap[key].updatedAt || cliMap[key].createdAt || 0).getTime();
+                                    if (localTime >= cloudTime) {
+                                        cliMap[key] = localCli;
+                                    }
+                                }
+                            }
+                        });
+                        persistedClients = Object.values(cliMap);
+                    }
+
+                    initializeHistoricalPayments();
+                    rebuildClientsMap();
                     await ADL_DB.saveOrdersList(allServices);
                     await ADL_DB.saveNotesList(allTechNotes);
-                    rebuildClientsMap();
+                    await ADL_DB.savePaymentsList(allPayments);
+                    await ADL_DB.saveClientsList(persistedClients);
                     sortAndRefreshUI();
 
                     if (hasNewUpdates) {
@@ -2772,7 +3004,9 @@
                     deletedNoteIds: pendingNotes,
                     trashedFileIds: pendingTrashedFiles,
                     orders: prepareOrdersForSave(allServices),
-                    notes: prepareOrdersForSave(allTechNotes)
+                    notes: prepareOrdersForSave(allTechNotes),
+                    payments: allPayments,
+                    clients: persistedClients
                 });
 
                 const saveUrl = API_URL + (API_URL.includes('?') ? '&' : '?') + 'action=save';
@@ -2967,6 +3201,7 @@
                 status: item.status || item.estado || 'Ingresado',
                 deliveredAt: item.deliveredAt || null,
                 history: Array.isArray(item.history) ? item.history : (Array.isArray(item.logs) ? item.logs : []),
+                payments: Array.isArray(item.payments) ? item.payments : [],
                 imagesBase64: Array.isArray(item.imagesBase64) ? item.imagesBase64 : (Array.isArray(item.images) ? item.images : []),
                 despieceFiles: Array.isArray(item.despieceFiles) ? item.despieceFiles : (Array.isArray(item.despieces) ? item.despieces : [])
             };
@@ -3196,11 +3431,20 @@
                 }
                 allServices = rawOrders.map(sanitizeOrder).filter(Boolean);
                 allTechNotes = rawNotes.map(sanitizeNote).filter(Boolean);
+                if (Array.isArray(data.payments)) {
+                    allPayments = data.payments;
+                }
+                if (Array.isArray(data.clients)) {
+                    persistedClients = data.clients;
+                }
+                initializeHistoricalPayments();
+                rebuildClientsMap();
 
                 await ADL_DB.saveOrdersList(allServices);
                 await ADL_DB.saveNotesList(allTechNotes);
+                await ADL_DB.savePaymentsList(allPayments);
+                await ADL_DB.saveClientsList(persistedClients);
 
-                rebuildClientsMap();
                 sortAndRefreshUI();
 
                 showToast("Base Actualizada", `Se descargaron ${allServices.length} órdenes y ${allTechNotes.length} notas desde Google Drive.`, "success");
@@ -3228,7 +3472,9 @@
                     forceOverwrite: true,
                     updatedAt: new Date().toISOString(),
                     orders: prepareOrdersForSave(allServices),
-                    notes: prepareOrdersForSave(allTechNotes)
+                    notes: prepareOrdersForSave(allTechNotes),
+                    payments: allPayments,
+                    clients: persistedClients
                 });
 
                 const saveUrl = API_URL + (API_URL.includes('?') ? '&' : '?') + 'action=overwrite';
@@ -3642,6 +3888,8 @@
                 const hasInitialized = window.safeGetStorage('adl_app_initialized', '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('adl_app_initialized') : '');
                 let dbOrders = await ADL_DB.getAllOrders();
                 let dbNotes = await ADL_DB.getAllNotes();
+                let dbPayments = await ADL_DB.getAllPayments();
+                let dbClients = await ADL_DB.getAllClients();
 
                 if (dbOrders && dbOrders.length > 0) {
                     allServices = dbOrders.map(sanitizeOrder).filter(Boolean);
@@ -3678,12 +3926,29 @@
                         allTechNotes = [];
                     }
                 }
+
+                if (dbPayments && dbPayments.length > 0) {
+                    allPayments = dbPayments;
+                } else {
+                    const localPayments = ADL_DB.getPaymentsFromLocalStorage();
+                    allPayments = (localPayments && localPayments.length > 0) ? localPayments : [];
+                }
+
+                if (dbClients && dbClients.length > 0) {
+                    persistedClients = dbClients;
+                } else {
+                    const localClients = ADL_DB.getClientsFromLocalStorage();
+                    persistedClients = (localClients && localClients.length > 0) ? localClients : [];
+                }
             } catch (e) {
                 console.error("Error cargando base local:", e);
                 allServices = [];
                 allTechNotes = [];
+                allPayments = [];
+                persistedClients = [];
             }
 
+            initializeHistoricalPayments();
             rebuildClientsMap();
             renderTechNotesGrid();
             sortAndRefreshUI();
@@ -3694,11 +3959,14 @@
 
         async function saveDatabaseData() {
             try {
+                rebuildClientsMap();
                 await ADL_DB.saveOrdersList(allServices);
+                await ADL_DB.savePaymentsList(allPayments);
+                await ADL_DB.saveClientsList(persistedClients);
                 updateSyncBadge('local');
                 return true;
             } catch (e) {
-                console.error("Error guardando órdenes locales:", e);
+                console.error("Error guardando órdenes y cobros locales:", e);
                 return false;
             }
         }
@@ -3733,6 +4001,10 @@
 
         function getMaxClientCodeNumber() {
             let max = 0;
+            persistedClients.forEach(c => {
+                const num = parseClientCodeNumber(c?.code);
+                if (num > max) max = num;
+            });
             allServices.forEach(order => {
                 const num = parseClientCodeNumber(order?.clientCode);
                 if (num > max) max = num;
@@ -3749,7 +4021,40 @@
                 const clientMap = {};
                 const assignedCodes = new Set();
                 let nextFallbackNum = getMaxClientCodeNumber() + 1;
+                const nowIso = new Date().toISOString();
 
+                // 1. Cargar primero todos los clientes persistidos (se conservan aunque tengan 0 órdenes)
+                (persistedClients || []).forEach(c => {
+                    if (!c) return;
+                    const rawDni = String(c.dni || '').trim();
+                    const dniKey = String(c.dniKey || getClientDniKey({
+                        clientDni: rawDni === 'Sin DNI' ? '' : rawDni,
+                        clientPhone: c.phone || '',
+                        id: c.id || c.code || ''
+                    })).trim();
+                    if (!dniKey || clientMap[dniKey]) return;
+
+                    let code = String(c.code || '').trim();
+                    if (!code || assignedCodes.has(code)) {
+                        code = `CLI-${String(nextFallbackNum++).padStart(4, '0')}`;
+                    }
+                    assignedCodes.add(code);
+
+                    clientMap[dniKey] = {
+                        id: String(c.id || ('cli-' + dniKey)),
+                        dniKey: dniKey,
+                        dni: rawDni || 'Sin DNI',
+                        code: code,
+                        name: String(c.name || 'Sin Nombre'),
+                        phone: String(c.phone || '').trim(),
+                        address: String(c.address || '').trim(),
+                        createdAt: c.createdAt || nowIso,
+                        updatedAt: c.updatedAt || nowIso,
+                        tickets: []
+                    };
+                });
+
+                // 2. Asociar órdenes existentes y registrar cualquier cliente nuevo proveniente de órdenes
                 allServices.forEach(order => {
                     if (!order) return;
                     const dniKey = getClientDniKey(order);
@@ -3761,16 +4066,29 @@
                         }
                         assignedCodes.add(code);
                         clientMap[dniKey] = {
+                            id: 'cli-' + dniKey,
+                            dniKey: dniKey,
                             dni: String(order.clientDni || '').trim() || 'Sin DNI',
                             code: code,
                             name: String(order.clientName || 'Sin Nombre'),
                             phone: String(order.clientPhone || '').trim(),
                             address: String(order.clientAddress || '').trim(),
+                            createdAt: order.createdAt || nowIso,
+                            updatedAt: order.updatedAt || nowIso,
                             tickets: []
                         };
-                    } else if (!clientMap[dniKey].address && order.clientAddress) {
-                        clientMap[dniKey].address = String(order.clientAddress).trim();
+                    } else {
+                        if (!clientMap[dniKey].address && order.clientAddress) {
+                            clientMap[dniKey].address = String(order.clientAddress).trim();
+                        }
+                        if ((!clientMap[dniKey].name || clientMap[dniKey].name === 'Sin Nombre') && order.clientName) {
+                            clientMap[dniKey].name = String(order.clientName).trim();
+                        }
+                        if (!clientMap[dniKey].phone && order.clientPhone) {
+                            clientMap[dniKey].phone = String(order.clientPhone).trim();
+                        }
                     }
+
                     order.clientCode = clientMap[dniKey].code;
                     if (!order.clientAddress && clientMap[dniKey].address) {
                         order.clientAddress = clientMap[dniKey].address;
@@ -3779,6 +4097,7 @@
                 });
 
                 allClients = Object.values(clientMap);
+                persistedClients = allClients.map(({ tickets, ...clientRecord }) => clientRecord);
             } catch (e) {
                 console.error("rebuildClientsMap error:", e);
             }
@@ -3810,6 +4129,12 @@
                     renderCurrentAccountsTab();
                 }
             } catch(e){}
+            try {
+                const payTab = document.getElementById('tab-payments');
+                if (payTab && !payTab.classList.contains('hidden')) {
+                    renderPaymentsTab();
+                }
+            } catch(e){}
         }
 
         function switchTab(tabId, options = {}) {
@@ -3828,6 +4153,7 @@
                         icon.classList.remove('text-white');
                         if (btn.id === 'nav-new-service') icon.classList.add('text-emerald-400');
                         else if (btn.id === 'nav-current-accounts') icon.classList.add('text-amber-400');
+                        else if (btn.id === 'nav-payments') icon.classList.add('text-emerald-400');
                         else icon.classList.add('text-sky-400');
                     }
                 });
@@ -3854,6 +4180,7 @@
                     'dashboard': 'Panel Resumen (Dashboard)',
                     'clients': 'Directorio de Clientes',
                     'current-accounts': 'Cuentas Corrientes',
+                    'payments': 'Registro de Cobros',
                     'new-service': 'Nueva Orden de Taller',
                     'database': 'Base de Datos y Excel'
                 };
@@ -3865,6 +4192,7 @@
                 if (tabId === 'services') filterServices();
                 if (tabId === 'clients') renderClientsTab();
                 if (tabId === 'current-accounts') renderCurrentAccountsTab();
+                if (tabId === 'payments') renderPaymentsTab();
                 if (tabId === 'dashboard') updateDashboardStats();
                 if (tabId === 'new-service' && !options.skipDraftRestore) {
                     const currentSid = document.getElementById('service-id')?.value;
@@ -4431,6 +4759,7 @@
                                                                     </div>
                                                                     <div class="flex items-center space-x-1 shrink-0 ml-2">
                                                                         <button onclick="openPaymentModal('${escapeJsAttr(t.id)}')" class="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs rounded-xl hover:bg-emerald-200 transition-colors">+ Cobro</button>
+                                                                        <button onclick="reingresoService('${escapeJsAttr(t.id)}')" class="px-2.5 py-1 bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 font-extrabold text-xs rounded-xl hover:bg-sky-200 transition-colors" title="Generar Reingreso">Reingreso</button>
                                                                         <button onclick="openReceipt('${escapeJsAttr(t.id)}')" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-xl" title="Imprimir Ticket"><i class="fas fa-print text-sm"></i></button>
                                                                         <button onclick="editService('${escapeJsAttr(t.id)}')" class="text-slate-400 hover:text-sky-600 p-1.5" title="Editar"><i class="fas fa-edit text-sm"></i></button>
                                                                     </div>
@@ -4527,6 +4856,7 @@
                                             </div>
                                             <div class="flex items-center space-x-1">
                                                 <button onclick="openPaymentModal('${escapeJsAttr(t.id)}')" class="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs rounded-xl">+ Cobro</button>
+                                                <button onclick="reingresoService('${escapeJsAttr(t.id)}')" class="px-2.5 py-1 bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 font-extrabold text-xs rounded-xl hover:bg-sky-200 transition-colors" title="Generar Reingreso">Reingreso</button>
                                                 <button onclick="openReceipt('${escapeJsAttr(t.id)}')" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-xl" title="Imprimir Ticket de Orden"><i class="fas fa-print text-sm"></i></button>
                                                 <button onclick="editService('${escapeJsAttr(t.id)}')" class="text-slate-400 hover:text-sky-600 p-1.5" title="Editar"><i class="fas fa-edit text-sm"></i></button>
                                             </div>
@@ -4560,6 +4890,13 @@
             const newAddr = prompt(`Modificar Domicilio para ${client.name} (DNI: ${client.dni}):`, currentAddr);
             if (newAddr === null) return;
             const cleanAddr = newAddr.trim();
+
+            persistedClients.forEach(c => {
+                if (c && (c.dni === dni || c.code === client.code || c.dniKey === client.dniKey)) {
+                    c.address = cleanAddr;
+                    c.updatedAt = new Date().toISOString();
+                }
+            });
 
             allServices.forEach(s => {
                 if (getClientDniKey(s) === dni || String(s.clientDni).trim() === dni) {
@@ -5794,6 +6131,7 @@
                                             <td class="p-4">${getStatusSelector(safeId, item.status)}</td>
                                             <td class="p-4 text-right space-x-1">
                                                 <button onclick="openPaymentModal('${safeId}')" class="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 rounded-xl font-black text-xs">+ Cobro</button>
+                                                <button onclick="reingresoService('${safeId}')" class="px-3 py-1.5 bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900 rounded-xl font-black text-xs transition-colors" title="Generar nueva orden de Reingreso">Reingreso</button>
                                                 <button onclick="editService('${safeId}')" class="p-2 text-slate-400 hover:text-sky-600" title="Editar"><i class="fas fa-edit text-base"></i></button>
                                                 <button onclick="openReceipt('${safeId}')" class="p-2 text-slate-400 hover:text-emerald-600" title="Imprimir Comprobante"><i class="fas fa-print text-base"></i></button>
                                                 <button onclick="promptDeleteService('${safeId}')" class="p-2 text-slate-400 hover:text-rose-600" title="Eliminar"><i class="fas fa-trash-alt text-base"></i></button>
@@ -5954,10 +6292,15 @@
                         </div>
                         ` : ''}
 
-                        <div class="flex items-center justify-between text-xs pt-1">
-                            <button onclick="openPaymentModal('${safeJsId}')" class="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-black rounded-xl transition-colors text-xs flex items-center shadow-sm">
-                                <i class="fas fa-hand-holding-dollar mr-1.5 text-sm"></i> + Cobro
-                            </button>
+                        <div class="flex items-center justify-between text-xs pt-1 flex-wrap gap-2">
+                            <div class="flex items-center space-x-1.5">
+                                <button onclick="openPaymentModal('${safeJsId}')" class="px-3.5 py-2.5 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-black rounded-xl transition-colors text-xs flex items-center shadow-sm">
+                                    <i class="fas fa-hand-holding-dollar mr-1.5 text-sm"></i> + Cobro
+                                </button>
+                                <button onclick="reingresoService('${safeJsId}')" class="px-3.5 py-2.5 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900 text-sky-700 dark:text-sky-300 font-black rounded-xl transition-colors text-xs flex items-center shadow-sm" title="Generar nueva orden de Reingreso">
+                                    <i class="fas fa-redo-alt mr-1.5 text-xs"></i> Reingreso
+                                </button>
+                            </div>
                             <div class="flex items-center space-x-1.5">
                                 <button onclick="editService('${safeJsId}')" class="px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl font-extrabold transition-colors text-xs">
                                     <i class="fas fa-edit mr-1"></i> Editar
@@ -6137,6 +6480,28 @@
                 }
             }
 
+            const newPayment = {
+                id: 'pay-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+                receiptNum: `REC-${getTicketDisplay(item)}-${Date.now().toString().slice(-4)}`,
+                orderId: item.id,
+                orderNum: `ST-${getTicketDisplay(item)}`,
+                date: new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                createdAt: new Date().toISOString(),
+                clientName: item.clientName || 'Sin Nombre',
+                clientDni: item.clientDni || '-',
+                clientAddress: item.clientAddress || '',
+                clientPhone: item.clientPhone || '',
+                toolInfo: `${item.toolType || ''} ${item.toolBrand || ''} ${item.toolModel ? ' - ' + item.toolModel : ''}`.trim(),
+                paymentAmount: inputVal,
+                totalBudget: total,
+                totalPaid: newPaid,
+                remainingBalance: Math.max(0, total - newPaid)
+            };
+
+            if (!Array.isArray(item.payments)) item.payments = [];
+            item.payments.push(newPayment);
+            allPayments.unshift(newPayment);
+
             item.amountPaid = newPaid;
             item.updatedAt = new Date().toISOString();
             appendOrderLog(item, 'Modificado');
@@ -6144,22 +6509,10 @@
             await saveDatabaseData();
             pushDatabaseToDriveSilently();
             sortAndRefreshUI();
+            if (typeof renderPaymentsTab === 'function') renderPaymentsTab();
             closePaymentModal();
 
-            activePaymentReceiptData = {
-                receiptNum: `REC-${item.ticketNum || item.id.substring(0,4)}-${Date.now().toString().slice(-4)}`,
-                date: new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
-                orderNum: `ST-${item.ticketNum || item.id.substring(0,4)}`,
-                clientName: item.clientName,
-                clientDni: item.clientDni || '-',
-                clientAddress: item.clientAddress || '',
-                clientPhone: item.clientPhone,
-                toolInfo: `${item.toolType} ${item.toolBrand}`,
-                paymentAmount: inputVal,
-                totalBudget: total,
-                totalPaid: newPaid,
-                remainingBalance: Math.max(0, total - newPaid)
-            };
+            activePaymentReceiptData = newPayment;
 
             openPaymentReceipt();
             const toastMsg = markedAsDelivered
@@ -7060,6 +7413,105 @@
             if (lastSavedOrderId) openReceipt(lastSavedOrderId);
         }
 
+        async function reingresoService(orderId) {
+            const original = allServices.find(s => String(s.id) === String(orderId));
+            if (!original) {
+                showToast("Error", "No se encontró la orden original para reingreso.", "error");
+                return;
+            }
+
+            const originalTicket = getTicketDisplay(original);
+            const toolInfo = `${original.toolType || 'Herramienta'} ${original.toolBrand || ''}`.trim();
+            if (!confirm(`¿Desea generar una nueva orden de Reingreso para "${toolInfo}" (ST-${originalTicket})?\n\n• Se creará una nueva orden con número propio.\n• Se conservarán datos del equipo, cliente, código, imágenes y descripción anterior.\n• Presupuesto, pagos y estados iniciarán en cero.`)) {
+                return;
+            }
+
+            try {
+                // 1. Calcular nuevo número correlativo de ticket
+                let maxTicket = 1000;
+                allServices.forEach(s => {
+                    const num = Number(s.ticketNum);
+                    if (!isNaN(num) && num > maxTicket) maxTicket = num;
+                });
+                const newTicket = maxTicket + 1;
+                const ticketDigits = String(newTicket);
+                const nowIso = new Date().toISOString();
+                const newId = 'loc-' + Date.now();
+
+                // 2. Duplicar imágenes adjuntas existentes de forma independiente
+                const clonedImages = Array.isArray(original.imagesBase64)
+                    ? original.imagesBase64.map((img, i) => {
+                        if (!img) return null;
+                        if (typeof img === 'string') return img;
+                        return {
+                            id: img.id || '',
+                            name: img.name || `foto_ST${ticketDigits}_${i + 1}.jpg`,
+                            type: img.type || 'image/jpeg',
+                            url: img.url || '',
+                            previewUrl: img.previewUrl || '',
+                            blob: img.blob || null,
+                            pendingUpload: !img.id && !!(img.blob || img.previewUrl)
+                        };
+                    }).filter(Boolean)
+                    : [];
+
+                // 3. Crear nueva orden independiente conservando EXCLUSIVAMENTE los 5 datos indicados
+                const newOrder = {
+                    id: newId,
+                    ticketNum: newTicket,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                    deliveredAt: null,
+                    status: 'Ingresado',
+
+                    // 1. Herramienta
+                    toolType: original.toolType || 'Herramienta',
+                    toolBrand: original.toolBrand || '',
+                    toolModel: original.toolModel || '',
+                    toolAccessories: original.toolAccessories || '',
+
+                    // 2. Cliente asociado
+                    clientDni: original.clientDni || '',
+                    clientName: original.clientName || 'Sin Nombre',
+                    clientPhone: original.clientPhone || '',
+                    clientAddress: original.clientAddress || '',
+
+                    // 3. Código
+                    clientCode: original.clientCode || (allClients.find(c => c.dni === original.clientDni)?.code || getNextClientCode()),
+
+                    // 4. Descripción anterior
+                    failureDescription: original.failureDescription || '',
+
+                    // 5. Imágenes adjuntas
+                    imagesBase64: clonedImages,
+
+                    // Datos no duplicados (iniciales / independientes)
+                    estimatedCost: 0,
+                    repairCost: 0,
+                    amountPaid: 0,
+                    remainingBalance: 0,
+                    payments: [],
+                    despieceFiles: [],
+                    history: [{ action: `Creación (Reingreso desde ST-${originalTicket})`, at: nowIso }]
+                };
+
+                // 4. Guardar orden local-first inmediatamente
+                allServices.unshift(newOrder);
+                lastSavedOrderId = newId;
+
+                await saveDatabaseData();
+                rebuildClientsMap();
+                sortAndRefreshUI();
+
+                // 5. Notificación y sincronización en segundo plano con Drive
+                showSaveSuccessModal(`Reingreso registrado con éxito. Se generó la orden ST-${newTicket} a partir del equipo de la orden ST-${originalTicket}.`, newTicket);
+                pushDatabaseToDriveSilently();
+            } catch (err) {
+                console.error("Error al procesar reingreso:", err);
+                showToast("Error", "No se pudo procesar el reingreso: " + err.message, "error");
+            }
+        }
+
         function editService(id) {
             const item = allServices.find(s => s.id === id);
             if (!item) return;
@@ -7472,6 +7924,162 @@
                     }
                 }
             }
+        }
+
+        function openPaymentReceiptById(paymentId) {
+            const payment = allPayments.find(p => String(p.id) === String(paymentId) || String(p.receiptNum) === String(paymentId));
+            if (!payment) {
+                showToast("Error", "No se encontró el registro del cobro seleccionado.", "error");
+                return;
+            }
+            activePaymentReceiptData = { ...payment };
+            openPaymentReceipt();
+        }
+
+        function initializeHistoricalPayments() {
+            const paySet = new Set();
+            allPayments.forEach(p => {
+                if (p && p.id) paySet.add(String(p.id));
+                if (p && p.receiptNum) paySet.add(String(p.receiptNum));
+            });
+
+            let added = false;
+            allServices.forEach(order => {
+                if (!order) return;
+                if (Array.isArray(order.payments) && order.payments.length > 0) {
+                    order.payments.forEach(p => {
+                        const key = p.id || p.receiptNum;
+                        if (key && !paySet.has(String(key))) {
+                            allPayments.push(p);
+                            paySet.add(String(key));
+                            added = true;
+                        }
+                    });
+                } else if ((parseFloat(order.amountPaid) || 0) > 0) {
+                    const histKey = 'pay-hist-' + order.id;
+                    const histReceiptNum = `REC-${getTicketDisplay(order)}-HIST`;
+                    if (!paySet.has(histKey) && !paySet.has(histReceiptNum)) {
+                        const histPayment = {
+                            id: histKey,
+                            receiptNum: histReceiptNum,
+                            orderId: order.id,
+                            orderNum: `ST-${getTicketDisplay(order)}`,
+                            date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                            createdAt: order.createdAt || new Date().toISOString(),
+                            clientName: order.clientName || 'Sin Nombre',
+                            clientDni: order.clientDni || '-',
+                            clientAddress: order.clientAddress || '',
+                            clientPhone: order.clientPhone || '',
+                            toolInfo: `${order.toolType || ''} ${order.toolBrand || ''} ${order.toolModel ? ' - ' + order.toolModel : ''}`.trim(),
+                            paymentAmount: parseFloat(order.amountPaid) || 0,
+                            totalBudget: parseFloat(order.estimatedCost) || 0,
+                            totalPaid: parseFloat(order.amountPaid) || 0,
+                            remainingBalance: Math.max(0, (parseFloat(order.estimatedCost) || 0) - (parseFloat(order.amountPaid) || 0))
+                        };
+                        allPayments.push(histPayment);
+                        if (!Array.isArray(order.payments)) order.payments = [];
+                        order.payments.push(histPayment);
+                        paySet.add(histKey);
+                        paySet.add(histReceiptNum);
+                        added = true;
+                    }
+                }
+            });
+
+            if (added) {
+                ADL_DB.savePaymentsList(allPayments);
+            }
+        }
+
+        function renderPaymentsTab() {
+            const container = document.getElementById('payments-container');
+            const totalAmtEl = document.getElementById('payments-total-amount');
+            const totalCountEl = document.getElementById('payments-total-count');
+            const query = (document.getElementById('payments-search-input')?.value || '').trim().toLowerCase();
+
+            if (!container) return;
+
+            const sorted = [...allPayments].sort((a, b) => {
+                const ta = new Date(a.createdAt || 0).getTime();
+                const tb = new Date(b.createdAt || 0).getTime();
+                return tb - ta;
+            });
+
+            const filtered = sorted.filter(p => {
+                if (!query) return true;
+                const rec = String(p.receiptNum || '').toLowerCase();
+                const ord = String(p.orderNum || '').toLowerCase();
+                const cli = String(p.clientName || '').toLowerCase();
+                const dni = String(p.clientDni || '').toLowerCase();
+                const tool = String(p.toolInfo || '').toLowerCase();
+                return rec.includes(query) || ord.includes(query) || cli.includes(query) || dni.includes(query) || tool.includes(query);
+            });
+
+            const totalCollected = filtered.reduce((acc, p) => acc + (parseFloat(p.paymentAmount) || 0), 0);
+            if (totalAmtEl) totalAmtEl.innerText = `$ ${totalCollected.toLocaleString('es-AR')}`;
+            if (totalCountEl) totalCountEl.innerText = `${filtered.length}`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white dark:bg-slate-950 p-10 text-center rounded-3xl border border-slate-200 dark:border-slate-900 text-slate-400">
+                        <i class="fas fa-receipt text-4xl mb-3 block"></i>
+                        <p class="text-sm font-extrabold">No se encontraron cobros registrados.</p>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 overflow-hidden shadow-sm">
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[900px] text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 dark:bg-slate-800/80 text-xs font-black text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-900">
+                                    <th class="p-4">Nº Recibo</th>
+                                    <th class="p-4">Fecha</th>
+                                    <th class="p-4">Orden</th>
+                                    <th class="p-4">Cliente</th>
+                                    <th class="p-4">Herramienta</th>
+                                    <th class="p-4">Monto Cobrado</th>
+                                    <th class="p-4 text-right">Comprobante</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                                ${filtered.map(p => {
+                                    const orderExists = p.orderId ? allServices.some(s => String(s.id) === String(p.orderId)) : false;
+                                    const amt = parseFloat(p.paymentAmount) || 0;
+                                    const safePayId = escapeJsAttr(String(p.id || p.receiptNum || ''));
+                                    return `
+                                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                                        <td class="p-4 font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                            <span class="inline-flex items-center px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs">
+                                                <i class="fas fa-receipt mr-1.5"></i>${escapeHtml(p.receiptNum || '-')}
+                                            </span>
+                                        </td>
+                                        <td class="p-4 text-xs font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap">${escapeHtml(p.date || '-')}</td>
+                                        <td class="p-4 whitespace-nowrap">
+                                            ${orderExists
+                                                ? `<button onclick="openReceipt('${escapeJsAttr(String(p.orderId))}')" class="font-black text-sky-600 dark:text-sky-400 hover:underline text-sm" title="Ver Orden asociada">${escapeHtml(p.orderNum || '-')}</button>`
+                                                : `<span class="font-bold text-slate-400 text-sm">${escapeHtml(p.orderNum || '-')}</span> <span class="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 font-semibold" title="La orden original fue eliminada">Archivada</span>`
+                                            }
+                                        </td>
+                                        <td class="p-4">
+                                            <div class="font-extrabold text-slate-900 dark:text-white">${escapeHtml(p.clientName || 'Sin Nombre')}</div>
+                                            <div class="text-xs text-slate-400">DNI: ${escapeHtml(p.clientDni || '-')}</div>
+                                        </td>
+                                        <td class="p-4 text-xs font-bold text-slate-700 dark:text-slate-300">${escapeHtml(p.toolInfo || '-')}</td>
+                                        <td class="p-4 font-black text-emerald-600 dark:text-emerald-400 text-base whitespace-nowrap">$ ${amt.toLocaleString('es-AR')}</td>
+                                        <td class="p-4 text-right whitespace-nowrap">
+                                            <button onclick="openPaymentReceiptById('${safePayId}')" class="px-3.5 py-2 bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-200 font-black rounded-xl text-xs inline-flex items-center space-x-1.5 shadow-sm transition-colors" title="Abrir y consultar Recibo / PDF">
+                                                <i class="fas fa-file-pdf text-rose-500"></i>
+                                                <span>Ver Recibo / PDF</span>
+                                            </button>
+                                        </td>
+                                    </tr>`;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>`;
         }
 
         function openPaymentReceipt() {
@@ -8221,8 +8829,11 @@
         window.openPaymentModal = openPaymentModal;
         window.closePaymentModal = closePaymentModal;
         window.submitPayment = submitPayment;
+        window.renderPaymentsTab = renderPaymentsTab;
+        window.openPaymentReceiptById = openPaymentReceiptById;
         window.changeOrderStatus = changeOrderStatus;
         window.editService = editService;
+        window.reingresoService = reingresoService;
         window.openReceipt = openReceipt;
         window.onPrintIncludeImagesChanged = onPrintIncludeImagesChanged;
         window.closeDeleteModal = closeDeleteModal;
